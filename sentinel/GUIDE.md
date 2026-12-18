@@ -26,3 +26,14 @@ Run python app.py --live 6380 with the Windows cache running separately. Additio
 The monitor scans three seconds after the previous scan. A failed probe or PING of at least 100 ms triggers a repeat check. One incident is investigated at a time. With a local Ollama server and a model already installed, use python app.py --model YOUR_INSTALLED_TAG. The model receives probe evidence, selects diagnostic tools and summarizes observations. Each tool can run once in a bounded three-step loop. A repeat is mandatory. Invalid output or unavailable models fall back to deterministic rules. Model output never executes commands. Requests serialize behind monitoring, so slow local inference can delay updates. Only use the lab with the bundled worker, as pipe reads assume a responsive process.
 
 Changes are confined to this directory. No changes to the original cache build or network protocol are required.
+
+## Inspect a run
+
+Open /reports to see the latest 100 SQLite events for the current mode (lab or live), including Unix timestamps, evidence and tool traces. Reports survive restarts. Approvals and injected faults are session-only. Treat events.sqlite3 as local diagnostic data and remove it when the app is stopped to clear history. There is no automatic retention limit.
+
+Scrape /metrics from a local Prometheus process. Each series carries a node label. A failed probe sets sentinel_healthy to zero and unavailable readings are omitted. Counter resets are expected after restarts.
+
+    scrape_configs:
+      - job_name: sentinel
+        static_configs:
+          - targets: ['127.0.0.1:8080']
