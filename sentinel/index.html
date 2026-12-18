@@ -6,7 +6,7 @@
 <header><nav><div><span>◈</span> SentinelAI</div><small id="mode"></small></nav></header>
 <main><div class="line"><h1>Cache operations</h1><small id="health"></small></div>
 <p id="error" role="alert"></p><div id="nodes"></div>
-<article id="lab" hidden><b>Fault injection</b><select id="target" aria-label="Target node"></select><select id="fault" aria-label="Fault"><option value="outage">Stop worker</option><option value="delay">180 ms delay</option></select><button id="inject">Inject fault</button></article>
+<article id="lab" hidden><b>Fault injection</b><select id="target" aria-label="Target node"></select><select id="fault" aria-label="Fault"><option value="outage">Stop worker</option><option value="delay">180 ms delay</option><option value="drift">Stale replica</option></select><button id="inject">Inject fault</button></article>
 <div class="panels"><section><h2>Investigation</h2><div id="report"></div><button id="approve" hidden>Approve recovery</button></section>
 <section><h2>Session activity</h2><a href="/reports" target="_blank" rel="noopener">Incident reports</a> · <a href="/metrics" target="_blank" rel="noopener">Metrics</a><div id="events"></div></section></div></main>
 <script>
@@ -22,7 +22,7 @@ function render(s){
  s.rows.forEach((r,i)=>{
  const card=add(el('nodes'),'section','')
  add(card,'em',r.status,r.status==='Healthy'?'':'bad')
- add(card,'b',r.name)
+ add(card,"b",r.name);if(r.role)add(card,"small",r.role)
  add(card,'strong',r.ms===null?'—':r.ms+' ms')
  add(card,'small','PING latency')
  add(card,'p',r.stats?r.stats[0]+' hits  ·  '+r.stats[1]+' misses  ·  '+r.stats[2]+' keys':r.error)
@@ -30,12 +30,12 @@ function render(s){
  })
  el('lab').hidden=s.live||!!inc
  const report=el('report');report.replaceChildren()
- el('approve').hidden=s.live||!inc
+ el('approve').hidden=s.live||!inc||inc.plan[0]==="blocked"
  if(inc){
  add(report,'b',s.rows[inc.node].name+' · '+inc.status)
  add(report,'p',inc.summary)
  inc.trace.forEach(t=>add(report,'p',t))
- add(report,'p',s.live?'Read only. Check the server and local port.':inc.status==='Probe failed'?'Restart this disposable worker with an empty cache, seed the test key and verify PING and STATS.':'Clear the delay and verify PING and STATS.')
+ add(report,"p",inc.guidance)
  el('approve').onclick=()=>request({op:'approve',node:inc.node,id:inc.id})
  }else add(report,'p','Monitoring PING and STATS every three seconds. A failed probe or PING of 100 ms or more starts an investigation.')
  el('events').replaceChildren()

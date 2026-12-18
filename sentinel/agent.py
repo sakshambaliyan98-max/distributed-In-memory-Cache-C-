@@ -101,6 +101,8 @@ def probe(cluster,i):
         data['status'] = 'Slow' if data['ms']>=100 else 'Healthy'
     except (ValueError,OSError) as e:
         data.update(status='Probe failed',error=str(e))
+    if hasattr(cluster, "check"):
+        return cluster.check(i, data)
     return data
 
 def choose(model,evidence,options):
