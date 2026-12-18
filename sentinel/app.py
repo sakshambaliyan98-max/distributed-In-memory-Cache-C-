@@ -1,9 +1,14 @@
-import argparse, json, time, threading, uuid
+import argparse, time, threading, uuid
+from telemetry import Journal, metrics
+from fastapi.responses import PlainTextResponse
 from pathlib import Path
-from agent import Lab, Live, probe, investigate
+from agent import Lab, Live, probe
+from replication import ReplicatedLab
+from workflow import investigate_and_plan, plan_for
 
 class Monitor:
-    def __init__(self,cluster,model='',log=None):
+    def __init__(self,cluster,model='',log=None,graph=False):
+        self.graph = graph
         self.cluster,self.model,self.log = cluster,model,log
         self.incident = None
         self.history = []
@@ -14,8 +19,11 @@ class Monitor:
         entry = dict(at=time.strftime('%H:%M:%S'),event=event)
         self.history = [entry]+self.history[:19]
         if self.log:
-            with self.log.open('a',encoding='utf8') as f:
-                print(json.dumps(dict(timestamp=time.time(),**entry,incident=self.incident)),file=f)
+            self.log.write(self.mode, event, self.incident)
+
+    @property
+    def mode(self):
+        return 'live' if self.cluster.live else 'lab'
 
     def scan(self):
         c = self.cluster
@@ -27,14 +35,15 @@ class Monitor:
             if self.rows[i]['status']=='Healthy':
                 self.record(c.names[i]+' recovered · probe passed')
                 self.incident = None
-            elif self.incident['status']!=self.rows[i]['status']:
+            elif (self.incident['status']!=self.rows[i]['status'] or
+                  self.incident['plan'] != plan_for(c, i, self.rows[i]['status'])):
                 self.record('Symptoms changed · previous proposal expired')
                 self.incident = None
         if not self.incident:
             for i,r in enumerate(self.rows):
                 if r['status']=='Healthy':
                     continue
-                report = investigate(c,i,self.rows,self.model)
+                report = investigate_and_plan(c,i,self.rows,self.model,self.graph)
                 if report['evidence']['repeat']['status']!=r['status']:
                     self.record(r['name']+' · inconsistent probes, retrying next scan')
                     continue
@@ -50,14 +59,28 @@ class Monitor:
         i = payload.get('node')
         if type(i)!=int or not 0<=i<len(c.names):
             raise ValueError('Invalid node')
-        if op in ('delay','outage') and not self.incident and not any(c.faults):
+        if op in ('delay','outage','drift') and not self.incident and not any(c.faults):
             c.inject(i,op)
             self.record(c.names[i]+' · injected '+op)
         elif op=='approve' and self.incident and i==self.incident['node'] and payload.get('id')==self.incident['id']:
             if probe(c,i)['status']!=self.incident['status']:
                 raise ValueError('Symptoms changed. Refresh the dashboard.')
-            self.record(c.names[i]+' · approved removal of '+c.faults[i])
-            c.recover(i)
+            plan = plan_for(c, i, self.incident['status'])
+            if plan != self.incident['plan'] or plan[0] == 'blocked':
+                self.incident = None
+                self.scan()
+                raise ValueError('Plan expired. Review the latest evidence.')
+            self.record(c.names[i]+' · approved '+plan[0])
+            try:
+                if hasattr(c, 'execute'):
+                    c.execute(i, plan)
+                else:
+                    c.recover(i)
+            except OSError as exc:
+                self.record('Recovery failed: '+str(exc))
+                self.incident = None
+                self.scan()
+                raise ValueError('Recovery failed. Inspect the new probes.') from exc
         else:
             raise ValueError('Invalid or expired action')
         self.scan()
@@ -76,12 +99,13 @@ from fastapi.responses import FileResponse
 import uvicorn
 
 
-def create_app(ports=None, model=''):
+def create_app(ports=None, model='', database=None, graph=False):
     @asynccontextmanager
     async def lifespan(api):
         nonlocal monitor
-        cluster = Live(ports) if ports else Lab()
-        monitor = Monitor(cluster, model)
+        journal = Journal(database or Path(__file__).with_name("events.sqlite3"))
+        cluster = Live(ports) if ports else ReplicatedLab()
+        monitor = Monitor(cluster, model, journal, graph)
         done = threading.Event()
 
         def watch():
@@ -109,6 +133,15 @@ def create_app(ports=None, model=''):
         return FileResponse(Path(__file__).with_name('index.html'),
                             headers={'X-Frame-Options':'DENY'})
 
+    @api.get('/reports')
+    def reports():
+        return monitor.log.latest(monitor.mode)
+
+    @api.get('/metrics')
+    def export_metrics():
+        with monitor.lock:
+            return PlainTextResponse(metrics(monitor.rows), media_type='text/plain; version=0.0.4')
+
     @api.get('/state')
     def state():
         with monitor.lock:
@@ -132,7 +165,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--live',type=int,nargs='+',metavar='PORT')
     parser.add_argument('--model',default='')
+    parser.add_argument('--graph', action='store_true')
     args = parser.parse_args()
+    if args.graph:
+        from langgraph.graph import StateGraph
     if args.live and any(p<1 or p>65535 or p==8080 for p in args.live):
         parser.error('Choose valid cache ports other than 8080')
-    uvicorn.run(create_app(args.live,args.model), host='127.0.0.1', port=8080)
+    uvicorn.run(create_app(args.live,args.model,graph=args.graph), host='127.0.0.1', port=8080)
