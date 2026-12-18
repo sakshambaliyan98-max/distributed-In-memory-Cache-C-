@@ -2,13 +2,16 @@
 <title>SentinelAI · Cache operations</title>
 <style>
 *{box-sizing:border-box}body{background:#f3f5f8;color:#172538;margin:0;font:15px system-ui}main,nav{max-width:1080px;margin:auto;padding:0 24px}header{background:#12263a;color:white}nav,.line,article{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}nav{height:70px;font-size:20px;font-weight:700}nav span{color:#7ce5cb}small,label{font:13px system-ui;color:#627184}nav small{color:#ccdae6}h1{font-size:32px;letter-spacing:-1px;margin:0}h2{font-size:18px;margin:0 0 15px}.line{margin:34px 0 20px}section,article{background:white;border:1px solid #dee4ec;border-radius:14px;padding:22px;margin-bottom:18px}article{background:#e2eaf3;border:none}button,select{font:600 14px system-ui;padding:11px 14px;background:white;color:#172538;border:1px solid #c7d1dd;border-radius:8px}button{cursor:pointer;background:#185b55;color:white;border:none}button:hover{background:#113e3b}button:disabled{opacity:.5;cursor:wait}#nodes{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:16px}strong{font-size:28px;display:block;margin:20px 0 10px;letter-spacing:-.8px}em{font:600 12px system-ui;background:#dff6ed;color:#17634d;padding:5px 10px;border-radius:18px;float:right}.bad{color:#963813;background:#ffebdb}.panels{display:grid;grid-template-columns:1.2fr 1fr;gap:16px}p{line-height:1.6;overflow-wrap:anywhere}time{font:12px monospace;color:#697e90;margin-right:12px}#events p{font-size:14px;border-top:1px solid #eee;padding-top:11px}#error{color:#9c3300}[hidden]{display:none}@media(max-width:680px){.panels{display:block}article>*{width:100%}nav{height:auto;padding:16px 24px}}
+article small{width:100%}#nodes small{display:block;margin-top:4px}a{color:#185b55}
+details{border-top:1px solid #dee4ec;padding:12px 0}summary{cursor:pointer}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f8;padding:12px;border-radius:8px}
 </style>
 <header><nav><div><span>◈</span> SentinelAI</div><small id="mode"></small></nav></header>
 <main><div class="line"><h1>Cache operations</h1><small id="health"></small></div>
 <p id="error" role="alert"></p><div id="nodes"></div>
-<article id="lab" hidden><b>Fault injection</b><select id="target" aria-label="Target node"></select><select id="fault" aria-label="Fault"><option value="outage">Stop worker</option><option value="delay">180 ms delay</option><option value="drift">Stale replica</option></select><button id="inject">Inject fault</button></article>
+<article id="lab" hidden><b>Fault injection</b><select id="target" aria-label="Target node"></select><select id="fault" aria-label="Fault"><option value="outage">Stop worker</option><option value="delay">180 ms delay</option><option value="drift">Stale replica</option></select><button id="inject">Inject fault</button><small>Stopping a worker discards its local keys. Recovery copies only the lab checkpoint.</small></article>
 <div class="panels"><section><h2>Investigation</h2><div id="report"></div><button id="approve" hidden>Approve recovery</button></section>
-<section><h2>Session activity</h2><a href="/reports" target="_blank" rel="noopener">Incident reports</a> · <a href="/metrics" target="_blank" rel="noopener">Metrics</a><div id="events"></div></section></div></main>
+<section><h2>Session activity</h2><a href="/reports" target="_blank" rel="noopener">Incident reports</a> · <a href="/metrics" target="_blank" rel="noopener">Metrics</a><div id="events"></div></section></div><section><div class="line" style="margin:0"><h2>Incident history</h2><button id="load">Load reports</button></div><div id="archive"></div></section></main>
 <script>
 const el=id=>document.getElementById(id)
 function add(parent,tag,value,cls=''){
@@ -41,6 +44,24 @@ function render(s){
  el('events').replaceChildren()
  if(!s.history.length)add(el('events'),'small','No incidents this session')
  s.history.forEach(e=>{const p=add(el('events'),'p','');add(p,'time',e.at);p.append(e.event)})
+}
+el('load').onclick=async()=>{
+ const archive=el('archive')
+ try{
+  const res=await fetch('/reports')
+  if(!res.ok)throw Error('Unable to load reports')
+  const rows=await res.json()
+  archive.replaceChildren()
+  if(!rows.length)add(archive,'p','No recorded events in this mode.')
+  for(const row of rows){
+   const title=new Date(row.timestamp*1000).toLocaleString()+' · '+row.event
+   if(!row.incident){add(archive,'p',title);continue}
+   const detail=add(archive,'details','')
+   add(detail,'summary',title)
+   add(detail,'p',row.incident.summary)
+   add(detail,'pre',JSON.stringify(row.incident.evidence,null,2))
+  }
+ }catch(e){archive.textContent=e.message}
 }
 let busy=false
 async function request(data){
