@@ -1,0 +1,13 @@
+**
+!include/
+!include/**
+!src/
+!src/cache/
+!src/cache/**
+!src/protocol/
+!src/protocol/**
+!sentinel/
+!sentinel/*.py
+!sentinel/*.txt
+!sentinel/worker.cpp
+!sentinel/index.html

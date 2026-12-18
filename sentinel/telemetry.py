@@ -31,6 +31,8 @@ def metrics(rows):
     lines = []
     fields = {
         'healthy': lambda r: int(r['status'] == 'Healthy'),
+        'primary': lambda r: int(r['role'] == 'Primary') if 'role' in r else None,
+        'drift': lambda r: int(r['status'] == 'Drift') if 'role' in r and r['status'] in ('Healthy','Drift') else None,
         'ping_seconds': lambda r: r['ms'] / 1000 if r['ms'] is not None else None,
         'keys': lambda r: r['stats'][2] if r['stats'] else None,
         'hits_total': lambda r: r['stats'][0] if r['stats'] else None,
