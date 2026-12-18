@@ -37,3 +37,16 @@ class DashboardTests(unittest.TestCase):
                 self.assertIn('recovered', reports[0]['event'])
                 self.assertEqual(reports[0]['incident']['id'],inc['id'])
                 self.assertIsNone(client.get('/state').json()['incident'])
+
+    def test_primary_and_drift_metrics(self):
+        with TemporaryDirectory() as folder, TestClient(create_app(database=Path(folder)/"test.sqlite")) as client:
+            client.headers['origin'] = 'http://127.0.0.1:8080'
+            for op, metric in [('outage','primary'), ('drift','drift')]:
+                inc = client.post('/action', json=dict(op=op,node=0)).json()['incident']
+                active = client.get('/metrics').text
+                self.assertIn(f'sentinel_{metric}{{node="cache-01"}} 1', active)
+                result = client.post('/action', json=dict(op='approve',node=0,id=inc['id']))
+                self.assertIsNone(result.json()['incident'])
+                recovered = client.get('/metrics').text
+                self.assertIn(f'sentinel_{metric}{{node="cache-01"}} 0', recovered)
+                self.assertIn('sentinel_primary{node="cache-02"} 1', recovered)
