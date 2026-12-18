@@ -1,0 +1,61 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SentinelAI · Cache operations</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f5f8;color:#172538;margin:0;font:15px system-ui}main,nav{max-width:1080px;margin:auto;padding:0 24px}header{background:#12263a;color:white}nav,.line,article{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}nav{height:70px;font-size:20px;font-weight:700}nav span{color:#7ce5cb}small,label{font:13px system-ui;color:#627184}nav small{color:#ccdae6}h1{font-size:32px;letter-spacing:-1px;margin:0}h2{font-size:18px;margin:0 0 15px}.line{margin:34px 0 20px}section,article{background:white;border:1px solid #dee4ec;border-radius:14px;padding:22px;margin-bottom:18px}article{background:#e2eaf3;border:none}button,select{font:600 14px system-ui;padding:11px 14px;background:white;color:#172538;border:1px solid #c7d1dd;border-radius:8px}button{cursor:pointer;background:#185b55;color:white;border:none}button:hover{background:#113e3b}button:disabled{opacity:.5;cursor:wait}#nodes{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:16px}strong{font-size:28px;display:block;margin:20px 0 10px;letter-spacing:-.8px}em{font:600 12px system-ui;background:#dff6ed;color:#17634d;padding:5px 10px;border-radius:18px;float:right}.bad{color:#963813;background:#ffebdb}.panels{display:grid;grid-template-columns:1.2fr 1fr;gap:16px}p{line-height:1.6;overflow-wrap:anywhere}time{font:12px monospace;color:#697e90;margin-right:12px}#events p{font-size:14px;border-top:1px solid #eee;padding-top:11px}#error{color:#9c3300}[hidden]{display:none}@media(max-width:680px){.panels{display:block}article>*{width:100%}nav{height:auto;padding:16px 24px}}
+</style>
+<header><nav><div><span>◈</span> SentinelAI</div><small id="mode"></small></nav></header>
+<main><div class="line"><h1>Cache operations</h1><small id="health"></small></div>
+<p id="error" role="alert"></p><div id="nodes"></div>
+<article id="lab" hidden><b>Fault injection</b><select id="target" aria-label="Target node"></select><select id="fault" aria-label="Fault"><option value="outage">Stop worker</option><option value="delay">180 ms delay</option></select><button id="inject">Inject fault</button></article>
+<div class="panels"><section><h2>Investigation</h2><div id="report"></div><button id="approve" hidden>Approve recovery</button></section>
+<section><h2>Activity</h2><div id="events"></div></section></div></main>
+<script>
+const el=id=>document.getElementById(id)
+function add(parent,tag,value,cls=''){
+ const element=document.createElement(tag);element.textContent=value;element.className=cls;parent.append(element);return element
+}
+function render(s){
+ const inc=s.incident
+ el('mode').textContent=(s.live?'Read-only TCP':'Local C++ lab')+'  /  '+s.model
+ el('health').textContent=s.rows.filter(r=>r.status==='Healthy').length+' of '+s.rows.length+' healthy'
+ el('nodes').replaceChildren()
+ s.rows.forEach((r,i)=>{
+ const card=add(el('nodes'),'section','')
+ add(card,'em',r.status,r.status==='Healthy'?'':'bad')
+ add(card,'b',r.name)
+ add(card,'strong',r.ms===null?'—':r.ms+' ms')
+ add(card,'small','PING latency')
+ add(card,'p',r.stats?r.stats[0]+' hits  ·  '+r.stats[1]+' misses  ·  '+r.stats[2]+' keys':r.error)
+ if(el('target').options.length<=i)el('target').add(new Option(r.name,i))
+ })
+ el('lab').hidden=s.live||!!inc
+ const report=el('report');report.replaceChildren()
+ el('approve').hidden=s.live||!inc
+ if(inc){
+ add(report,'b',s.rows[inc.node].name+' · '+inc.status)
+ add(report,'p',inc.summary)
+ inc.trace.forEach(t=>add(report,'p',t))
+ add(report,'p',s.live?'Read only. Check the server and local port.':inc.status==='Probe failed'?'Restart this disposable worker with an empty cache, seed the test key and verify PING and STATS.':'Clear the delay and verify PING and STATS.')
+ el('approve').onclick=()=>request({op:'approve',node:inc.node,id:inc.id})
+ }else add(report,'p','Monitoring PING and STATS every three seconds. A failed probe or PING of 100 ms or more starts an investigation.')
+ el('events').replaceChildren()
+ if(!s.history.length)add(el('events'),'small','No incidents this session')
+ s.history.forEach(e=>{const p=add(el('events'),'p','');add(p,'time',e.at);p.append(e.event)})
+}
+let busy=false
+async function request(data){
+ if(busy)return
+ busy=true
+ const buttons=document.querySelectorAll('button')
+ buttons.forEach(b=>b.disabled=true)
+ try{
+ const response=await fetch(data?'/action':'/state',data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})
+ const state=await response.json()
+ if(!response.ok)throw Error(state.detail||state.error||'Request rejected')
+ render(state);el('error').textContent=''
+ }catch(e){el('error').textContent=e.message+' · displayed readings may be stale'}
+ finally{busy=false;buttons.forEach(b=>b.disabled=false)}
+}
+el('inject').onclick=()=>request({op:el('fault').value,node:Number(el('target').value)})
+request();setInterval(()=>request(),3000)
+</script></html>

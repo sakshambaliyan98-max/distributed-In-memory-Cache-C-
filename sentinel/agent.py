@@ -49,7 +49,8 @@ class Lab:
         self.faults[i] = fault
 
     def recover(self, i):
-        if self.faults[i] == 'outage':
+        if self.workers[i] is None or self.workers[i].poll() is not None:
+            self.stop(i)
             self.start(i)
         self.faults[i] = ''
 
