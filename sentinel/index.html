@@ -8,7 +8,7 @@
 <p id="error" role="alert"></p><div id="nodes"></div>
 <article id="lab" hidden><b>Fault injection</b><select id="target" aria-label="Target node"></select><select id="fault" aria-label="Fault"><option value="outage">Stop worker</option><option value="delay">180 ms delay</option></select><button id="inject">Inject fault</button></article>
 <div class="panels"><section><h2>Investigation</h2><div id="report"></div><button id="approve" hidden>Approve recovery</button></section>
-<section><h2>Activity</h2><div id="events"></div></section></div></main>
+<section><h2>Session activity</h2><a href="/reports" target="_blank" rel="noopener">Incident reports</a> · <a href="/metrics" target="_blank" rel="noopener">Metrics</a><div id="events"></div></section></div></main>
 <script>
 const el=id=>document.getElementById(id)
 function add(parent,tag,value,cls=''){

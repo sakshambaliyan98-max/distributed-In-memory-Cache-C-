@@ -1,4 +1,6 @@
-import argparse, json, time, threading, uuid
+import argparse, time, threading, uuid
+from telemetry import Journal, metrics
+from fastapi.responses import PlainTextResponse
 from pathlib import Path
 from agent import Lab, Live, probe, investigate
 
@@ -14,8 +16,11 @@ class Monitor:
         entry = dict(at=time.strftime('%H:%M:%S'),event=event)
         self.history = [entry]+self.history[:19]
         if self.log:
-            with self.log.open('a',encoding='utf8') as f:
-                print(json.dumps(dict(timestamp=time.time(),**entry,incident=self.incident)),file=f)
+            self.log.write(self.mode, event, self.incident)
+
+    @property
+    def mode(self):
+        return 'live' if self.cluster.live else 'lab'
 
     def scan(self):
         c = self.cluster
@@ -76,12 +81,13 @@ from fastapi.responses import FileResponse
 import uvicorn
 
 
-def create_app(ports=None, model=''):
+def create_app(ports=None, model='', database=None):
     @asynccontextmanager
     async def lifespan(api):
         nonlocal monitor
+        journal = Journal(database or Path(__file__).with_name("events.sqlite3"))
         cluster = Live(ports) if ports else Lab()
-        monitor = Monitor(cluster, model)
+        monitor = Monitor(cluster, model, journal)
         done = threading.Event()
 
         def watch():
@@ -108,6 +114,15 @@ def create_app(ports=None, model=''):
     def dashboard():
         return FileResponse(Path(__file__).with_name('index.html'),
                             headers={'X-Frame-Options':'DENY'})
+
+    @api.get('/reports')
+    def reports():
+        return monitor.log.latest(monitor.mode)
+
+    @api.get('/metrics')
+    def export_metrics():
+        with monitor.lock:
+            return PlainTextResponse(metrics(monitor.rows), media_type='text/plain; version=0.0.4')
 
     @api.get('/state')
     def state():
