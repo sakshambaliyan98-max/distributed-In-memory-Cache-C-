@@ -11,7 +11,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f8;padding:12px;
 <p id="error" role="alert"></p><div id="nodes"></div>
 <article id="lab" hidden><b>Fault injection</b><select id="target" aria-label="Target node"></select><select id="fault" aria-label="Fault"><option value="outage">Stop worker</option><option value="delay">180 ms delay</option><option value="drift">Stale replica</option></select><button id="inject">Inject fault</button><small>Stopping a worker discards its local keys. Recovery copies only the lab checkpoint.</small></article>
 <div class="panels"><section><h2>Investigation</h2><div id="report"></div><button id="approve" hidden>Approve recovery</button></section>
-<section><h2>Session activity</h2><a href="/reports" target="_blank" rel="noopener">Incident reports</a> · <a href="/metrics" target="_blank" rel="noopener">Metrics</a><div id="events"></div></section></div><section><div class="line" style="margin:0"><h2>Incident history</h2><button id="load">Load reports</button></div><div id="archive"></div></section></main>
+<section><h2>Session activity</h2><a href="/reports" target="_blank" rel="noopener">Incident reports</a> · <a href="/reports/export" download>Export NDJSON</a> · <a href="/metrics" target="_blank" rel="noopener">Metrics</a><div id="events"></div></section></div><section><div class="line" style="margin:0"><h2>Incident history</h2><button id="load">Load reports</button></div><div id="archive"></div></section></main>
 <script>
 const el=id=>document.getElementById(id)
 function add(parent,tag,value,cls=''){
@@ -73,7 +73,7 @@ async function request(data){
  const response=await fetch(data?'/action':'/state',data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})
  const state=await response.json()
  if(!response.ok)throw Error(state.detail||state.error||'Request rejected')
- render(state);el('error').textContent=''
+ render(state);el('error').textContent=state.health.ready?'':'Scan overdue · readings may be stale'
  }catch(e){el('error').textContent=e.message+' · displayed readings may be stale'}
  finally{busy=false;buttons.forEach(b=>b.disabled=false)}
 }

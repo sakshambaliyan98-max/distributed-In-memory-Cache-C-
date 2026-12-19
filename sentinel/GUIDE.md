@@ -39,7 +39,7 @@ Changes are confined to this directory. No changes to the original cache build o
 
 ## Inspect a run
 
-Open /reports to see the latest 100 SQLite events for the current mode (lab or live), including Unix timestamps, evidence and tool traces. Reports survive restarts. Approvals and injected faults are session-only. Treat events.sqlite3 as local diagnostic data and remove it when the app is stopped to clear history. There is no automatic retention limit.
+Open /reports to see the latest 100 SQLite events for the current mode (lab or live), including Unix timestamps, evidence and tool traces. Reports survive restarts. Approvals and injected faults are session-only. Treat events.sqlite3 as local diagnostic data and remove it when the app is stopped to clear history. Retention is unlimited by default. To limit storage, run `python app.py --keep-events 1000`. Each write prunes older events in its own mode, including historical rows. Export first if you need them. The Export NDJSON link at `/reports/export` downloads retained events for the current mode, newest first, in pages of 100. Concurrent retention can remove events during a download.
 
 Scrape /metrics from a local Prometheus process. Each series carries a node label. A failed probe sets sentinel_healthy to zero and unavailable readings are omitted. Counter resets are expected after restarts.
 
@@ -59,3 +59,7 @@ Run from sentinel in PowerShell with Docker Desktop in Linux container mode. Cho
 Use http://127.0.0.1:8080 for SentinelAI, http://127.0.0.1:9090 for Prometheus and http://127.0.0.1:3000 for Grafana (admin plus your chosen password). Open the SentinelAI cache lab dashboard. Leave a fault active for at least two 5-second scrapes. The six panels track worker health, latency, keys, hits, primary role and checkpoint drift. An unavailable measurement is omitted. The primary flag records assigned role even when the worker is down.
 
 The image builds the C++ worker, runs the test suite and starts LangGraph with deterministic diagnostics. The lab workers are separate processes inside the SentinelAI container. Optional model inference is available through the native setup above. Use docker compose down to stop services. The history volume preserves SQLite reports. Prometheus and Grafana state are ephemeral.
+
+## Monitor health
+
+GET /health returns HTTP 200 after a successful scan and HTTP 503 when no scan has completed in the last 30 seconds. The endpoint reads a monotonic clock without waiting for the worker lock. A failed cache can still have a healthy monitor. Use /metrics to check individual workers. Background exceptions are logged and retried on the next poll. If a worker blocks indefinitely, restart the lab after reviewing logs. Compose uses this endpoint to flag unhealthy containers.

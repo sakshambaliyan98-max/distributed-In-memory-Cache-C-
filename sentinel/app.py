@@ -1,4 +1,4 @@
-import argparse, time, threading, uuid
+import argparse, logging, time, threading, uuid
 from telemetry import Journal, metrics
 from fastapi.responses import PlainTextResponse
 from pathlib import Path
@@ -14,6 +14,20 @@ class Monitor:
         self.history = []
         self.rows = []
         self.lock = threading.Lock()
+        self.last_success = None
+
+    def health(self):
+        # Independent of the scan lock so a stalled worker cannot hide a timeout.
+        last = self.last_success
+        age = None if last is None else time.monotonic() - last
+        return dict(ready=age is not None and age < 30, scan_age_seconds=age)
+
+    def poll(self):
+        try:
+            with self.lock:
+                self.scan()
+        except Exception:
+            logging.exception("Scan failed, retrying on the next interval")
 
     def record(self,event):
         entry = dict(at=time.strftime('%H:%M:%S'),event=event)
@@ -50,6 +64,7 @@ class Monitor:
                 self.incident = dict(id=uuid.uuid4().hex,node=i,status=r['status'],**report)
                 self.record(r['name']+' · '+r['status'])
                 break
+        self.last_success = time.monotonic()
 
     def change(self,payload):
         c = self.cluster
@@ -91,7 +106,7 @@ class Monitor:
 
     def state(self):
         return dict(rows=self.rows,incident=self.incident,history=self.history,
-                    live=self.cluster.live,model=self.model or 'Rules')
+                    health=self.health(), live=self.cluster.live,model=self.model or 'Rules')
 
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, HTTPException
@@ -99,19 +114,18 @@ from fastapi.responses import FileResponse
 import uvicorn
 
 
-def create_app(ports=None, model='', database=None, graph=False):
+def create_app(ports=None, model='', database=None, graph=False, keep_events=None):
     @asynccontextmanager
     async def lifespan(api):
         nonlocal monitor
-        journal = Journal(database or Path(__file__).with_name("events.sqlite3"))
+        journal = Journal(database or Path(__file__).with_name("events.sqlite3"), keep_events)
         cluster = Live(ports) if ports else ReplicatedLab()
         monitor = Monitor(cluster, model, journal, graph)
         done = threading.Event()
 
         def watch():
             while not done.wait(3):
-                with monitor.lock:
-                    monitor.scan()
+                monitor.poll()
 
         watcher = threading.Thread(target=watch, daemon=True)
         try:
@@ -132,6 +146,19 @@ def create_app(ports=None, model='', database=None, graph=False):
     def dashboard():
         return FileResponse(Path(__file__).with_name('index.html'),
                             headers={'X-Frame-Options':'DENY'})
+
+    @api.get('/health')
+    def health():
+        from fastapi.responses import JSONResponse
+        status = monitor.health()
+        return JSONResponse(status, status_code=200 if status['ready'] else 503)
+
+    @api.get('/reports/export')
+    def export():
+        from fastapi.responses import StreamingResponse
+        return StreamingResponse(monitor.log.export(monitor.mode),
+            media_type='application/x-ndjson',
+            headers={'Content-Disposition': f'attachment; filename="sentinel-{monitor.mode}.ndjson"'})
 
     @api.get('/reports')
     def reports():
@@ -166,9 +193,12 @@ if __name__ == '__main__':
     parser.add_argument('--live',type=int,nargs='+',metavar='PORT')
     parser.add_argument('--model',default='')
     parser.add_argument('--graph', action='store_true')
+    parser.add_argument('--keep-events', type=int, help='Keep the latest N events per mode on write')
     args = parser.parse_args()
+    if args.keep_events is not None and args.keep_events < 1:
+        parser.error('--keep-events must be positive')
     if args.graph:
         from langgraph.graph import StateGraph
     if args.live and any(p<1 or p>65535 or p==8080 for p in args.live):
         parser.error('Choose valid cache ports other than 8080')
-    uvicorn.run(create_app(args.live,args.model,graph=args.graph), host='127.0.0.1', port=8080)
+    uvicorn.run(create_app(args.live,args.model,graph=args.graph,keep_events=args.keep_events), host='127.0.0.1', port=8080)

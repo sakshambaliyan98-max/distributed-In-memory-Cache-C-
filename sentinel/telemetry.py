@@ -6,7 +6,10 @@ from contextlib import closing
 
 
 class Journal:
-    def __init__(self, path):
+    def __init__(self, path, keep_events=None):
+        if keep_events is not None and (type(keep_events) is not int or keep_events < 1):
+            raise ValueError('keep_events must be a positive integer')
+        self.keep_events = keep_events
         self.path = path
         with closing(sqlite3.connect(path)) as db:
             db.execute("""CREATE TABLE IF NOT EXISTS events (
@@ -14,10 +17,31 @@ class Journal:
                 mode TEXT NOT NULL, event TEXT NOT NULL, incident TEXT
             )""")
 
+            db.execute('CREATE INDEX IF NOT EXISTS events_by_mode ON events(mode,id)')
+
     def write(self, mode, event, incident):
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute('INSERT INTO events(timestamp,mode,event,incident) VALUES(?,?,?,?)',
                        (time.time(), mode, event, json.dumps(incident)))
+
+            if self.keep_events is not None:
+                db.execute("""DELETE FROM events WHERE mode=? AND id < (
+                    SELECT id FROM events WHERE mode=? ORDER BY id DESC LIMIT 1 OFFSET ?
+                )""", (mode, mode, self.keep_events - 1))
+
+    def export(self, mode):
+        # Page backwards without holding a read lock while the client downloads.
+        before = 2**63 - 1
+        while True:
+            with closing(sqlite3.connect(self.path)) as db:
+                rows = db.execute("""SELECT id,timestamp,event,incident FROM events
+                    WHERE mode=? AND id<? ORDER BY id DESC LIMIT 100""",
+                    (mode, before)).fetchall()
+            if not rows:
+                return
+            for before, timestamp, event, data in rows:
+                yield json.dumps(dict(id=before, mode=mode, timestamp=timestamp,
+                                      event=event, incident=json.loads(data))) + '\n'
 
     def latest(self, mode):
         with closing(sqlite3.connect(self.path)) as db:
