@@ -1,266 +1,42 @@
-# Distributed In-Memory Cache
+# SentinelAI and Distributed In-Memory Cache
 
-A production-inspired distributed in-memory key-value cache built from scratch in **C++17** to explore systems programming, concurrent programming, networking, storage systems, and distributed systems.
+SentinelAI monitors C++17 cache workers, investigates failed probes and proposes recovery actions. The lab requires operator approval before it changes a worker. The optional live adapter is read-only.
 
-> **Status:** 🚧 In Progress
+## Run the demo
 
----
+Use Python 3.10+ and g++ with C++17 support. On Windows, put MSYS2 UCRT64 on PATH. From the repository root, run these commands in a virtual environment.
 
-## Motivation
-
-Modern applications rely heavily on distributed caches to reduce database load, decrease latency, and improve scalability.
-
-The objective of this project is **not** to clone Redis, but to understand and implement the core ideas behind production-grade caching systems from first principles.
-
-This project is being developed incrementally, following the same design-first approach used in large engineering organizations.
-
----
-
-# Features
-
-## Cache Core
-
-- In-memory key-value storage
-- Modular cache engine
-- Configurable cache capacity
-- Storage abstraction layer
-- Interface-driven architecture (SOLID)
-
----
-
-## Eviction Policies
-
-- LRU (Least Recently Used)
-- LFU (Least Frequently Used)
-- FIFO
-- TTL-based expiration
-
----
-
-## Networking
-
-- TCP Cache Server
-- Text-based command protocol
-- Multi-client support
-
-Example:
-
-```
-SET user Saksham
-GET user
-DELETE user
-EXISTS user
+```sh
+cd sentinel
+python -m pip install -r requirements.txt
+python build.py
+python -m unittest -v
+python app.py
 ```
 
----
+Open [the local dashboard](http://127.0.0.1:8080). Stop the primary, inspect the probe evidence, then approve recovery. Verify the new primary and download the incident history. Keep the dashboard on loopback.
 
-## Concurrency
+See the [operator guide](sentinel/GUIDE.md) for Docker Compose, Grafana, optional LangGraph and Ollama tools, and monitoring an existing cache.
 
-- Thread Pool
-- Producer-Consumer Request Queue
-- Mutexes
-- Condition Variables
-- Reader-Writer Locks
-- Thread-safe Cache Operations
+## Architecture
 
----
+| Component | Responsibility |
+| --- | --- |
+| [Cache engine](src/cache/cacheEngine.cpp) | Key-value operations, capacity, eviction, TTL and statistics |
+| [Protocol](src/protocol/CommandHandler.cpp) | Translates commands into cache operations |
+| [Worker](sentinel/worker.cpp) | Runs the cache engine in a disposable child process |
+| [Monitor](sentinel/app.py) | Scans nodes, checks approval freshness and verifies recovery |
+| [Recovery](sentinel/replication.py) | Checks surviving replicas and repairs a versioned checkpoint |
+| [Telemetry](sentinel/telemetry.py) | Writes incident evidence to SQLite and exports Prometheus metrics |
 
-## Distributed System
+The lab replicates a single checkpoint key. Restarting a worker loses other keys. The live adapter sends only PING and STATS. The full TCP server uses Windows Winsock. On Windows with CMake and MinGW, build the standalone server separately from the repository root.
 
-- Consistent Hashing
-- Virtual Nodes
-- Replication
-- Heartbeat-based Failure Detection
-- Automatic Request Routing
-
----
-
-## Persistence
-
-- Write Ahead Log (WAL)
-- Snapshot-based Recovery
-- Crash Recovery
-- Configurable Persistence Strategy
-
----
-
-## Observability
-
-- Cache Statistics
-- Hit/Miss Ratio
-- Structured Logging
-- Health Checks
-- Performance Metrics
-
----
-
-## Production Features
-
-- API Key Authentication
-- Rate Limiting
-- Graceful Shutdown
-- Docker Deployment
-- CI/CD Pipeline
-
----
-
-# Project Architecture
-
-```
-                 Clients
-                     │
-               TCP Server
-                     │
-              Thread Pool
-                     │
-              Cache Engine
-        ┌────────┼─────────┐
-        │        │         │
-   Eviction   Storage   Persistence
-        │        │         │
-        │   HashMapStorage │
-        │                  │
-        └────────┬─────────┘
-                 │
-          Metrics & Logging
+```sh
+cmake -S . -B build -G "MinGW Makefiles"
+cmake --build build
+./build/bin/DistributedCache.exe
 ```
 
----
+## Verification
 
-# Project Structure
-
-```
-DistributedCache/
-
-├── include/
-│   ├── cache/
-│   ├── common/
-│   ├── storage/
-│   ├── eviction/
-│   ├── network/
-│   ├── protocol/
-│   └── server/
-│
-├── src/
-│
-├── tests/
-│
-├── benchmark/
-│
-├── docs/
-│
-├── docker/
-│
-├── scripts/
-│
-└── CMakeLists.txt
-```
-
----
-
-# Build
-
-```bash
-git clone <repository-url>
-
-cd DistributedCache
-
-mkdir build
-
-cd build
-
-cmake ..
-
-make
-```
-
----
-
-# Run
-
-```bash
-./DistributedCache
-```
-
----
-
-# Design Principles
-
-- SOLID Principles
-- Dependency Injection
-- Strategy Pattern
-- Interface-based Architecture
-- Separation of Concerns
-- Modular Design
-
----
-
-# Technologies
-
-- C++17
-- STL
-- CMake
-- TCP Sockets
-- Multithreading
-- Docker
-- GitHub Actions
-
----
-
-# Development Roadmap
-
-- [x] Project Structure
-- [x] Cache Models
-- [ ] Cache Engine
-- [ ] Storage Layer
-- [ ] Eviction Framework
-- [ ] LRU Cache
-- [ ] LFU Cache
-- [ ] TTL Support
-- [ ] TCP Server
-- [ ] Command Protocol
-- [ ] Thread Pool
-- [ ] Persistence
-- [ ] Consistent Hashing
-- [ ] Replication
-- [ ] Metrics
-- [ ] Authentication
-- [ ] Docker
-- [ ] Benchmarks
-- [ ] CI/CD
-
----
-
-# Future Improvements
-
-- Async Networking (epoll)
-- Lock Striping
-- Object Pool Allocator
-- Slab Allocation
-- Cluster Auto-Rebalancing
-- gRPC Support
-- Prometheus Metrics
-- Kubernetes Deployment
-
----
-
-# Learning Objectives
-
-This project explores concepts from:
-
-- Data Structures
-- Object-Oriented Design
-- Design Patterns
-- Concurrent Programming
-- Operating Systems
-- Computer Networks
-- Distributed Systems
-- Storage Systems
-- Performance Engineering
-- Backend Infrastructure
-
----
-
-# License
-
-MIT License
+From the sentinel directory, install graph-requirements.txt to include the optional graph test. Run `python benchmark.py --rounds 3` to exercise 12 lab scenarios. This checks recovery correctness and measures synchronous detection and repair times. Operator response time and model inference are excluded.
