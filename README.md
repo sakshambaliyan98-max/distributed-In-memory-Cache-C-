@@ -1,266 +1,59 @@
 # Distributed In-Memory Cache
 
-A production-inspired distributed in-memory key-value cache built from scratch in **C++17** to explore systems programming, concurrent programming, networking, storage systems, and distributed systems.
+A C++17 key-value cache with a TCP server, a worker pool, LRU eviction and per-key expiration. The current implementation runs on **one server**. Consistent hashing, replication and failover are planned extensions.
 
-> **Status:** 🚧 In Progress
+## Request flow
 
----
+1. [TcpServer](src/network/TcpServer.cpp) accepts client connections and reads newline-delimited commands. A [thread pool](src/concurrency/ThreadPool.cpp) handles connections.
+2. The [parser](src/protocol/CommandParser.cpp) separates the command name from its arguments. The [handler](src/protocol/CommandHandler.cpp) validates the arguments and calls the cache.
+3. [CacheEngine](src/cache/cacheEngine.cpp) coordinates hash-map storage, expiration, statistics and the [LRU policy](src/cache/LRUEvictionPolicy.cpp).
 
-## Motivation
+## Build the Windows server
 
-Modern applications rely heavily on distributed caches to reduce database load, decrease latency, and improve scalability.
+Use Windows with a MinGW-w64 GCC toolchain, CMake 3.16 or newer and Ninja on your PATH. The TCP server uses Winsock, and several headers use GCC’s `bits/stdc++.h`. Build in a fresh directory to avoid reusing the checked-in CMake cache.
 
-The objective of this project is **not** to clone Redis, but to understand and implement the core ideas behind production-grade caching systems from first principles.
-
-This project is being developed incrementally, following the same design-first approach used in large engineering organizations.
-
----
-
-# Features
-
-## Cache Core
-
-- In-memory key-value storage
-- Modular cache engine
-- Configurable cache capacity
-- Storage abstraction layer
-- Interface-driven architecture (SOLID)
-
----
-
-## Eviction Policies
-
-- LRU (Least Recently Used)
-- LFU (Least Frequently Used)
-- FIFO
-- TTL-based expiration
-
----
-
-## Networking
-
-- TCP Cache Server
-- Text-based command protocol
-- Multi-client support
-
-Example:
-
+```powershell
+git clone https://github.com/sakshambaliyan98-max/distributed-In-memory-Cache-C-.git cache-demo
+cd cache-demo
+cmake -S . -B out -G Ninja -DCMAKE_CXX_COMPILER=g++
+cmake --build out --target DistributedCache
+.\out\bin\DistributedCache.exe 6380
 ```
-SET user Saksham
+
+The default port is `6380`. Use a local development environment. Data lives in memory and is lost when the process exits.
+
+## Try the protocol
+
+Connect with a TCP client such as `ncat 127.0.0.1 6380` in another terminal. Send one command per line.
+
+```text
+PING
+SET user Saksham EX 60
 GET user
-DELETE user
 EXISTS user
+DELETE user
+GET user
+STATS
+QUIT
 ```
 
----
+Expect `PONG` for the first command. The first read returns `Saksham` if sent within 60 seconds. The read after deletion returns `(nil)`. To test expiration, set a key with `EX 2`, wait three seconds and read it again.
 
-## Concurrency
+## Stress test on Linux
 
-- Thread Pool
-- Producer-Consumer Request Queue
-- Mutexes
-- Condition Variables
-- Reader-Writer Locks
-- Thread-safe Cache Operations
-
----
-
-## Distributed System
-
-- Consistent Hashing
-- Virtual Nodes
-- Replication
-- Heartbeat-based Failure Detection
-- Automatic Request Routing
-
----
-
-## Persistence
-
-- Write Ahead Log (WAL)
-- Snapshot-based Recovery
-- Crash Recovery
-- Configurable Persistence Strategy
-
----
-
-## Observability
-
-- Cache Statistics
-- Hit/Miss Ratio
-- Structured Logging
-- Health Checks
-- Performance Metrics
-
----
-
-## Production Features
-
-- API Key Authentication
-- Rate Limiting
-- Graceful Shutdown
-- Docker Deployment
-- CI/CD Pipeline
-
----
-
-# Project Architecture
-
-```
-                 Clients
-                     │
-               TCP Server
-                     │
-              Thread Pool
-                     │
-              Cache Engine
-        ┌────────┼─────────┐
-        │        │         │
-   Eviction   Storage   Persistence
-        │        │         │
-        │   HashMapStorage │
-        │                  │
-        └────────┬─────────┘
-                 │
-          Metrics & Logging
-```
-
----
-
-# Project Structure
-
-```
-DistributedCache/
-
-├── include/
-│   ├── cache/
-│   ├── common/
-│   ├── storage/
-│   ├── eviction/
-│   ├── network/
-│   ├── protocol/
-│   └── server/
-│
-├── src/
-│
-├── tests/
-│
-├── benchmark/
-│
-├── docs/
-│
-├── docker/
-│
-├── scripts/
-│
-└── CMakeLists.txt
-```
-
----
-
-# Build
+The [stress test](tests/stressTest.cpp) exercises the cache and command handler directly, so it can run without Winsock. From the repository root with GCC and POSIX threads installed, run
 
 ```bash
-git clone <repository-url>
-
-cd DistributedCache
-
-mkdir build
-
-cd build
-
-cmake ..
-
-make
+g++ -std=c++17 -pthread -Iinclude \
+  $(find src/cache src/protocol src/concurrency -name '*.cpp') \
+  tests/stressTest.cpp -o stress
+./stress
 ```
 
----
+The test runs 5,000 operations on each of 16 threads. Look for 80,000 completed operations. Hit and miss counts vary with scheduling. This command does not enable ThreadSanitizer or exercise the network layer.
 
-# Run
+## Roadmap
 
-```bash
-./DistributedCache
-```
-
----
-
-# Design Principles
-
-- SOLID Principles
-- Dependency Injection
-- Strategy Pattern
-- Interface-based Architecture
-- Separation of Concerns
-- Modular Design
-
----
-
-# Technologies
-
-- C++17
-- STL
-- CMake
-- TCP Sockets
-- Multithreading
-- Docker
-- GitHub Actions
-
----
-
-# Development Roadmap
-
-- [x] Project Structure
-- [x] Cache Models
-- [ ] Cache Engine
-- [ ] Storage Layer
-- [ ] Eviction Framework
-- [ ] LRU Cache
-- [ ] LFU Cache
-- [ ] TTL Support
-- [ ] TCP Server
-- [ ] Command Protocol
-- [ ] Thread Pool
-- [ ] Persistence
-- [ ] Consistent Hashing
-- [ ] Replication
-- [ ] Metrics
-- [ ] Authentication
-- [ ] Docker
-- [ ] Benchmarks
-- [ ] CI/CD
-
----
-
-# Future Improvements
-
-- Async Networking (epoll)
-- Lock Striping
-- Object Pool Allocator
-- Slab Allocation
-- Cluster Auto-Rebalancing
-- gRPC Support
-- Prometheus Metrics
-- Kubernetes Deployment
-
----
-
-# Learning Objectives
-
-This project explores concepts from:
-
-- Data Structures
-- Object-Oriented Design
-- Design Patterns
-- Concurrent Programming
-- Operating Systems
-- Computer Networks
-- Distributed Systems
-- Storage Systems
-- Performance Engineering
-- Backend Infrastructure
-
----
-
-# License
-
-MIT License
+- Add a portable socket implementation and automated build checks.
+- Add persistence and recovery after restarts.
+- Distribute keys across nodes with consistent hashing, then add replication and failure detection.
